@@ -2327,7 +2327,7 @@
           <div class="phone-brand-body">
             <div class="phone-brand-head">
               <span class="phone-brand-name">SIZER</span>
-              <span class="build-tag">version 5.2.25</span>
+              <span class="build-tag">version 5.2.26</span>
             </div>
             <div class="phone-brand-code" id="phoneCodeRow" style="display:none;"><span class="build-tag" id="phoneCodeTag"></span></div>
             <p class="phone-brand-credit">made by LKprintshop</p>
@@ -4176,7 +4176,7 @@
 
 
 /* ===== In-app update notice ===== */
-const APP_VERSION = '5.2.25';   // bump this on every release
+const APP_VERSION = '5.2.26';   // bump this on every release
 (function(){
   var base = '';
   try{ if(window.idpl && window.idpl.activationUrl) base = window.idpl.activationUrl; }catch(e){}
@@ -4674,6 +4674,7 @@ function addFreeSlot(){
     selection.clear(); selection.add(arranged.length - 1);
     pushArrangeHistory();
     syncArrangeStatus();
+    if(dualMode && freeMode) refreshFrameBoxes();
     if(natW && img) renderPage();
   } else {
     freeSlots.push({ x:slot.x, y:slot.y, w:slot.w, h:slot.h, rot:0 });
@@ -4893,16 +4894,11 @@ function sideBySideColumns(canvas, rowEls, topMargin, bottomMargin){
   const x0 = (canvas.w - blockW) / 2;   // centre the block on the sheet
   const y0 = (canvas.h - blockH) / 2;
 
-  // frameKey follows which size ROW each block came from, so Box A frames
-  // row 1's photos and Box B frames row 2's.
-  const bigIdx   = specs.findIndex(s => is(s, 2));
-  const smallIdx = specs.findIndex(s => is(s, 1));
-  const keyFor = i => (i === 1 ? 'B' : 'A');
-
+  // Both blocks are square sizes (2x2 and 1x1), so both are framed by Size 1.
   return [
-    { label:`2 x 2 — ${big.qty} pcs`, shape:'square', cellW:2, cellH:2, frameKey:keyFor(bigIdx),
+    { label:`2 x 2 — ${big.qty} pcs`, shape:'square', cellW:2, cellH:2, frameKey:frameKeyForDims(2, 2),
       cols:1, rows:big.qty, x:x0, y:y0 + (blockH - bigH) / 2, limit:big.qty },
-    { label:`1 x 1 — ${small.qty} pcs`, shape:'square', cellW:1, cellH:1, frameKey:keyFor(smallIdx),
+    { label:`1 x 1 — ${small.qty} pcs`, shape:'square', cellW:1, cellH:1, frameKey:frameKeyForDims(1, 1),
       cols:1, rows:small.qty, x:x0 + 2, y:y0 + (blockH - smallH) / 2, limit:small.qty }
   ];
 }
@@ -5759,6 +5755,7 @@ if(polCaption){
 }
 
 function buildCustomActiveSet(){
+  frameClassCache = null;   // rows / placed sizes may have changed
   customError.classList.remove('show');
   const canvas = canvasDimsFromForm();
   const rowEls = Array.from(customRowsContainer.querySelectorAll('.custom-row'));
@@ -5796,6 +5793,7 @@ function buildCustomActiveSet(){
     // Select the newest size so its rotate knob is visible right away.
     if(arranged && arranged.length) selection.add(arranged.length - 1);
     syncArrangeStatus();
+    if(dualMode) refreshFrameBoxes();   // Size 1 / Size 2 boxes follow the placed sizes
     if(natW) renderPage();
     return true;
   }
@@ -5814,10 +5812,8 @@ function buildCustomActiveSet(){
       desc:'Custom', pageW:canvas.w, pageH:canvas.h,
       sections: columns
     };
-    if(natW){
-      refreshFrameBoxes();   // Box A = size row 1, Box B = size row 2
-      renderPage();
-    }
+    refreshFrameBoxes();   // Size 1 / Size 2 boxes follow the square rows
+    if(natW) renderPage();
     return true;
   }
 
@@ -5880,7 +5876,7 @@ function buildCustomActiveSet(){
     sections.push({
       label: `${rowLabel(rowEl)} — ${qty} pcs`,
       shape: isSquare ? 'square' : 'rect',
-      frameKey: (rowIdx === 1 ? 'B' : 'A'),   // size row 2 is framed by Box B
+      frameKey: frameKeyForDims(dims.w, dims.h),   // squares -> Size 1, passport/non-square -> Size 2
       cellW: dims.w, cellH: dims.h,
       cols: grid.cols, rows: grid.rows,
       x, y: yCursor, limit: qty
@@ -5896,10 +5892,8 @@ function buildCustomActiveSet(){
     sections
   };
 
-  if(natW){
-    refreshFrameBoxes();   // Box A = size row 1, Box B = size row 2
-    renderPage();
-  }
+  refreshFrameBoxes();   // Size 1 = squares, Size 2 = passport / non-square
+  if(natW) renderPage();
   return true;
 }
 
@@ -8833,6 +8827,7 @@ function applyArrangeHistory(index){
   arrangeReset.disabled = !arranged;
   syncArrangeButtons();
   syncArrangeStatus();
+  if(dualMode && freeMode) refreshFrameBoxes();
   if(natW && img) renderPage();
 }
 
@@ -8863,9 +8858,9 @@ function photosFromSections(){
   let slot = 0;
   activeSet.sections.forEach(section => {
     const limit = section.limit || (section.cols * section.rows);
-    // Fixed grid sets have no stored frameKey; derive it from the two framing
-    // boxes so Arrange mode keeps Size 2's framing on Size 2's slots.
-    const fk = section.frameKey || (dualMode && gridDualSizes ? gridFrameKeyForSection(section, gridDualSizes) : undefined);
+    // Size 1 frames every square slot (2x2, 1x1, equal-sided custom sizes);
+    // Size 2 frames every non-square slot (passport).
+    const fk = frameKeyForDims(section.cellW, section.cellH);
     let count = 0;
     for(let r = 0; r < section.rows; r++){
       for(let c = 0; c < section.cols; c++){
@@ -8954,6 +8949,7 @@ arrangeReset.addEventListener('click', ()=>{
   }
   arrangeReset.disabled = !arranged;
   syncArrangeStatus();
+  if(dualMode && freeMode) refreshFrameBoxes();
   if(natW && img) renderPage();
 });
 
@@ -9271,6 +9267,7 @@ document.addEventListener('keydown', e => {
     clipboard = copies.map(p => ({ ...p })); // repeated pastes keep stepping along
     pushArrangeHistory();
     syncArrangeStatus();
+    if(dualMode && freeMode) refreshFrameBoxes();
     renderPage();
     return;
   }
@@ -9291,6 +9288,7 @@ document.addEventListener('keydown', e => {
     selection = new Set(copies.map((_, k) => startIndex + k));
     pushArrangeHistory();
     syncArrangeStatus();
+    if(dualMode && freeMode) refreshFrameBoxes();
     renderPage();
     return;
   }
@@ -9302,6 +9300,7 @@ document.addEventListener('keydown', e => {
     selection.clear();
     pushArrangeHistory();
     syncArrangeStatus();
+    if(dualMode && freeMode) refreshFrameBoxes();
     renderPage();
     return;
   }
@@ -9327,21 +9326,12 @@ document.addEventListener('keydown', e => {
 
 // ---- drawing ----
 // Which framing box draws a placed (arranged / fully-customized) slot.
-// Grid slots carry their size-row's frameKey. Free-layout slots have no row
-// index, so any slot matching Size 2's dimensions is framed by Box B and the
-// rest by Box A (in the default startup sheet that puts passport under Box B).
+// Derived from the slot's own dimensions so the rule survives resized rows,
+// rotated slots and older saved layouts: square slots (2x2, 1x1, any
+// equal-sided size) use Size 1; non-square slots (passport) use Size 2.
 function slotFrameKey(p){
   if(!p) return 'A';
-  if(p.frameKey === 'A' || p.frameKey === 'B') return p.frameKey;
-  try{
-    const b = (typeof sizeB === 'function') ? sizeB() : null;
-    if(b){
-      const tol = 0.015;
-      const same = Math.abs(p.w - b.w) < tol && Math.abs(p.h - b.h) < tol;
-      const turned = Math.abs(p.w - b.h) < tol && Math.abs(p.h - b.w) < tol;
-      if(same || turned) return 'B';
-    }
-  }catch(e){}
+  try{ if(typeof frameKeyForDims === 'function') return frameKeyForDims(p.w, p.h); }catch(e){}
   return 'A';
 }
 function drawPlacedPhoto(p, index){
@@ -9514,10 +9504,10 @@ function drawSection(section, pageWpx){
         // Always sample a source rect whose aspect matches this cell, so every
         // section on the sheet keeps the photo's proportions even when the sheet
         // mixes different sizes (e.g. passport + 3x2 on the same canvas).
-        // In TWO SIZES mode, a section tagged frameKey:'B' is framed by Box B.
-        // Fixed grid SETs derive their key from the Size 1 / Size 2 boxes.
-        const secKey = section.frameKey || (dualMode && gridDualSizes ? gridFrameKeyForSection(section, gridDualSizes) : 'A');
-        const sr = (dualMode && secKey === 'B')
+        // Size 1 (Box A) frames every square slot (2x2, 1x1, equal-sided
+        // sizes); Size 2 (Box B) frames every non-square slot (passport).
+        const secKey = frameKeyForDims(section.cellW, section.cellH);
+        const sr = (secKey === 'B')
           ? sourceRectForAspectB(photoWpx / photoHpx)
           : sourceRectForAspect(photoWpx / photoHpx);
         ctx.drawImage(img, sr.sx, sr.sy, sr.sw, sr.sh, dx, dy, photoWpx, photoHpx);
@@ -9722,74 +9712,122 @@ if(zoomSliderB){
   sl.addEventListener('input', ()=>{ if(dualMode && cropBoxInnerB) cropBoxInnerB.style.filter = currentFilterCSS(); });
 });
 
-// The two framing boxes follow the FIRST TWO photo-size rows of the custom
-// form, so sizes are only ever set in one place (the form).
+// The two framing boxes split the sheet by SHAPE, never by row order:
+//   Size 1 (Box A) is a square (2x2 aspect) and controls every square slot —
+//           2x2, 1x1 and any custom size with equal sides.
+//   Size 2 (Box B) is passport size (3.5 x 4.5 cm) and controls every
+//           passport slot, wherever it sits on the sheet. When a sheet mixes
+//           squares with another custom non-square size (no passport), Box B
+//           follows that size instead.
+// A sheet with only one shape shows just one framing box (SET 1's 2x2 + 1x1
+// share Size 1; a passport-only set uses one passport-shaped box).
 function customRowEls(){
   return Array.from(customRowsContainer.querySelectorAll('.custom-row'));
 }
-// Sizes for a fixed grid SET (no custom form rows): Size 1 is 2x2 when the
-// set has it (otherwise the first size); Size 2 is the first size with a
-// different aspect ratio (passport), otherwise the next distinct size (so
-// SET 1's 2x2 + 1x1 get two boxes, while SET 5's 1x1 shares Size 1's square
-// box and passport gets Size 2).
+function isSquareDims(w, h){
+  return Math.abs(w - h) < 0.015;
+}
+function isPassportDims(w, h){
+  return (Math.abs(w - PP_W) < 0.015 && Math.abs(h - PP_H) < 0.015)
+      || (Math.abs(w - PP_H) < 0.015 && Math.abs(h - PP_W) < 0.015);
+}
+function frameClassInfo(dimsList){
+  const info = { hasSquare:false, hasNonSquare:false, hasPassport:false, firstSquare:null, firstNonSquare:null };
+  (dimsList || []).forEach(d => {
+    if(!d) return;
+    const w = +d.w, h = +d.h;
+    if(!(w > 0 && h > 0)) return;
+    if(isSquareDims(w, h)){
+      info.hasSquare = true;
+      if(!info.firstSquare) info.firstSquare = { w, h };
+      return;
+    }
+    info.hasNonSquare = true;
+    if(!info.firstNonSquare) info.firstNonSquare = { w, h };
+    if(isPassportDims(w, h)) info.hasPassport = true;
+  });
+  info.mixed = info.hasSquare && info.hasNonSquare;
+  return info;
+}
+// Current custom/free sheet sizes for deciding what Box A and Box B frame.
+function currentFrameDimsList(){
+  if(typeof freeMode !== 'undefined' && freeMode){
+    const live = (Array.isArray(arranged) && arranged.length) ? arranged : (freeSlots || []);
+    return live.map(s => ({ w:s.w, h:s.h }));
+  }
+  return customRowEls().map(el => rowDims(el));
+}
+// Cached class summary for the current custom/free sheet. Invalidated when the
+// rows, placed sizes or selected SET change so per-slot drawing stays cheap.
+let frameClassCache = null;
+function currentFrameClassInfo(){
+  if(!frameClassCache) frameClassCache = frameClassInfo(currentFrameDimsList());
+  return frameClassCache;
+}
+// Which box frames a slot of these dimensions. Square sizes always go to
+// Size 1; non-square sizes (passport, custom rects) go to Size 2 when it exists.
+function frameKeyForDims(w, h){
+  if(!dualMode) return 'A';
+  w = +w; h = +h;
+  if(!(w > 0 && h > 0)) return 'A';
+  if(isSquareDims(w, h)) return 'A';
+  try{ return sizeB() ? 'B' : 'A'; }catch(e){ return 'A'; }
+}
+// Sizes for a fixed grid SET (no custom form rows): Size 1 is the square
+// (2x2 aspect) box; Size 2 is passport when any passport section exists,
+// otherwise the first non-square size. Two boxes appear only when the sheet
+// actually mixes square and non-square sizes (SET 1's 2x2 + 1x1 share Size 1).
 function gridFramingSizes(sections){
   const list = Array.isArray(sections) ? sections : [];
-  const sizes = [];
-  const tol = 0.015;
+  const dims = [];
   for(const sec of list){
     if(!sec || sec.b2b || sec.polaroid) continue;
-    const w = +sec.cellW, h = +sec.cellH;
-    if(!(w > 0 && h > 0)) continue;
-    if(!sizes.some(s => Math.abs(s.w - w) < tol && Math.abs(s.h - h) < tol)) sizes.push({ w, h });
+    dims.push({ w:+sec.cellW, h:+sec.cellH });
   }
-  if(!sizes.length) return null;
-  const is2x2 = s => Math.abs(s.w - 2) < tol && Math.abs(s.h - 2) < tol;
-  const sameDims = (p, q) => Math.abs(p.w - q.w) < tol && Math.abs(p.h - q.h) < tol;
-  const a = sizes.find(is2x2) || sizes[0];
-  const aspectA = a.w / a.h;
-  let b = sizes.find(s => !sameDims(s, a) && Math.abs(s.w / s.h - aspectA) > 0.02);
-  if(!b) b = sizes.find(s => !sameDims(s, a));
-  return {
-    a: { w: a.w, h: a.h },
-    b: b ? { w: b.w, h: b.h } : null
-  };
+  const info = frameClassInfo(dims);
+  if(!info.hasSquare && !info.hasNonSquare) return null;
+  const a = info.hasSquare ? { w:2, h:2 } : (info.firstNonSquare || { w:2, h:2 });
+  let b = null;
+  if(info.mixed){
+    b = info.hasPassport ? { w:PP_W, h:PP_H } : info.firstNonSquare;
+  }
+  return { a, b };
 }
 function gridFrameKeyForSection(section, sizes){
   if(!sizes || !sizes.b || !section) return 'A';
-  const b = sizes.b, tol = 0.015;
   const w = +section.cellW, h = +section.cellH;
-  const same = Math.abs(w - b.w) < tol && Math.abs(h - b.h) < tol;
-  const turned = Math.abs(w - b.h) < tol && Math.abs(h - b.w) < tol;
-  return (same || turned) ? 'B' : 'A';
+  if(!(w > 0 && h > 0)) return 'A';
+  return isSquareDims(w, h) ? 'A' : 'B';
 }
 function sizeA(){
   if(gridDualSizes && gridDualSizes.a) return gridDualSizes.a;
-  const rows = customRowEls();
-  // Size 1's framing box is locked to a 2x2 square whenever a second size is
-  // present (Box 2 then follows whatever size was added). With only one size,
-  // the single box follows that size so a passport-only set still frames right.
-  if(rows.length > 1) return { w:2, h:2 };
-  return rows.length ? rowDims(rows[0]) : { w:2, h:2 };
+  const info = currentFrameClassInfo();
+  // Mixed sheet: Size 1 is the 2x2 square that frames 2x2, 1x1 and every other
+  // square size. Single-shape sheet: the lone box follows that size (so a
+  // passport-only sheet still gets a passport-shaped box).
+  if(info.mixed) return { w:2, h:2 };
+  if(info.hasPassport) return { w:PP_W, h:PP_H };
+  if(info.firstSquare) return { w:info.firstSquare.w, h:info.firstSquare.h };
+  if(info.firstNonSquare) return { w:info.firstNonSquare.w, h:info.firstNonSquare.h };
+  return { w:2, h:2 };
 }
 function sizeB(){
   if(gridDualSizes) return gridDualSizes.b || null;
-  const rows = customRowEls();
-  return rows.length > 1 ? rowDims(rows[1]) : null;
+  const info = currentFrameClassInfo();
+  if(!info.mixed) return null;
+  return info.hasPassport ? { w:PP_W, h:PP_H } : info.firstNonSquare;
 }
 
-// Build a 4x6 sheet with size A on top (framed by Box A) and 2x2 below
-// (framed by Box B). Each section is tagged so the renderer knows which
-// framing to sample from.
-// The framing boxes follow the custom form. Box A = size row 1, Box B = size
-// row 2 (hidden when there is only one size). The sheet itself is built by
-// buildCustomActiveSet(), exactly as it always was.
+// Recompute the Size 1 / Size 2 framing boxes from the current rows or placed
+// slots. Box B stays hidden unless the sheet mixes squares and non-squares.
 function refreshFrameBoxes(){
+  frameClassCache = null;
   const hasB = !!sizeB();
   if(frameColB) frameColB.style.display = hasB ? 'block' : 'none';
-  if(frameColLabelA) frameColLabelA.style.display = 'block';
+  if(frameColLabelA) frameColLabelA.style.display = hasB ? 'block' : 'none';
   if(natW){
-    setupCropBoxDims();          // Box A follows size row 1
-    if(hasB) setupFrameB();      // Box B follows size row 2
+    setupCropBoxDims();          // Box A = Size 1 square (or the lone size)
+    if(hasB) setupFrameB();      // Box B = Size 2 passport
   }
 }
 
@@ -9803,6 +9841,7 @@ function enterDualMode(gridSizes){
 function exitDualMode(){
   dualMode = false;
   gridDualSizes = null;
+  frameClassCache = null;
   if(frameColLabelA) frameColLabelA.style.display = 'none';
   if(frameColB)      frameColB.style.display = 'none';
 }
