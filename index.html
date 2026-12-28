@@ -2327,7 +2327,7 @@
           <div class="phone-brand-body">
             <div class="phone-brand-head">
               <span class="phone-brand-name">SIZER</span>
-              <span class="build-tag">version 5.3.1</span>
+              <span class="build-tag">version 5.3.2</span>
             </div>
             <div class="phone-brand-code" id="phoneCodeRow" style="display:none;"><span class="build-tag" id="phoneCodeTag"></span></div>
             <p class="phone-brand-credit">made by LKprintshop</p>
@@ -4176,7 +4176,7 @@
 
 
 /* ===== In-app update notice ===== */
-const APP_VERSION = '5.3.1';   // bump this on every release
+const APP_VERSION = '5.3.2';   // bump this on every release
 (function(){
   var base = '';
   try{ if(window.idpl && window.idpl.activationUrl) base = window.idpl.activationUrl; }catch(e){}
@@ -4186,6 +4186,8 @@ const APP_VERSION = '5.3.1';   // bump this on every release
   var isWeb = !!(window.IDPL_WEB || (window.idpl && window.idpl.arch === 'web'));
   if(isWeb && !(window.IDPL_WEB_CONFIG && window.IDPL_WEB_CONFIG.checkForDesktopUpdates)) return;
   base = base.replace(/\/+$/, '');
+  var PLATFORM = (function(){ try{ return (window.idpl && window.idpl.platform) || ''; }catch(e){ return ''; } })();
+  var IS_MAC = PLATFORM === 'darwin';
 
   function lang(){ try{ return localStorage.getItem('idpl_lang') || 'en'; }catch(e){ return 'en'; } }
   var MSG = {
@@ -4194,6 +4196,12 @@ const APP_VERSION = '5.3.1';   // bump this on every release
     id:function(v){ return 'Versi baru ('+v+') tersedia.'; }
   };
   var BTN = { en:'Download update', tl:'I-download ang update', id:'Unduh pembaruan' };
+  var MAC_MSG = {
+    en:function(v){ return 'A new Mac version ('+v+') is available — download the DMG, then drag SIZER into Applications.'; },
+    tl:function(v){ return 'May bagong Mac version ('+v+') na available — i-download ang DMG, pagkatapos i-drag ang SIZER sa Applications.'; },
+    id:function(v){ return 'Versi Mac baru ('+v+') tersedia — unduh DMG, lalu seret SIZER ke Applications.'; }
+  };
+  var MAC_BTN = { en:'Download for Mac', tl:'I-download para sa Mac', id:'Unduh untuk Mac' };
   var DL = {
     en:{ prog:function(p){return 'Downloading… '+p+'%';}, run:'Opening installer…', fail:'Download failed — tap to open in browser' },
     tl:{ prog:function(p){return 'Dina-download… '+p+'%';}, run:'Binubuksan ang installer…', fail:'Nabigo ang download — pindutin para buksan sa browser' },
@@ -4205,9 +4213,12 @@ const APP_VERSION = '5.3.1';   // bump this on every release
     for(var i=0;i<3;i++){ var d=(a[i]||0)-(b[i]||0); if(d) return d; }
     return 0;
   }
-  // Tell the server which build we are. Older servers just ignore it.
+  // Tell the server which build and OS this is. Older servers just ignore it.
   var ARCH = (function(){ try{ return (window.idpl && window.idpl.arch) || ''; }catch(e){ return ''; } })();
-  fetch(base + '/version' + (ARCH ? '?arch=' + encodeURIComponent(ARCH) : ''), { method:'GET' })
+  var qs = [];
+  if(ARCH) qs.push('arch=' + encodeURIComponent(ARCH));
+  if(PLATFORM) qs.push('platform=' + encodeURIComponent(PLATFORM));
+  fetch(base + '/version' + (qs.length ? '?' + qs.join('&') : ''), { method:'GET' })
     .then(function(r){ return r.json(); })
     .then(function(v){
       if(!v || !v.version || cmp(v.version, APP_VERSION) <= 0) return;
@@ -4217,6 +4228,18 @@ const APP_VERSION = '5.3.1';   // bump this on every release
       var btn = document.getElementById('updateBarBtn');
       var close = document.getElementById('updateBarClose');
       if(!bar) return;
+      if(IS_MAC){
+        // macOS updates are a DMG the customer installs by dragging SIZER into
+        // Applications. Never send Macs the Windows installer or updater.
+        var macUrl = v.urlMac || '';
+        if(!macUrl) return;
+        txt.textContent = (MAC_MSG[L] || MAC_MSG.en)(v.version);
+        btn.textContent = MAC_BTN[L] || MAC_BTN.en;
+        btn.onclick = function(){ window.open(macUrl, '_blank'); };
+        close.onclick = function(){ bar.style.display = 'none'; };
+        bar.style.display = 'flex';
+        return;
+      }
       txt.textContent = (MSG[L] || MSG.en)(v.version);
       btn.textContent = BTN[L] || BTN.en;
       // A 32-bit copy takes url32 when the server offers one. If it doesn't
